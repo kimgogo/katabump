@@ -2,11 +2,35 @@ name: Katabump Auto Renew
 
 on:
   schedule:
-  - cron: '30 22 */3 * *'  # 每天 UTC 22:30 (北京时间 6:30点) 运行,根据服务到期时间自行修改
-  workflow_dispatch: # 允许手动触发
+  - cron: '30 22 * * *'  # 每天 UTC 22:30 (北京时间次日 6:30) 触发,是否真跑由 check 按北京时间第4天决定
+  workflow_dispatch: # 允许手动触发,手动触发时无条件运行
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+    - id: check
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        if [ "$EVENT" = "workflow_dispatch" ]; then
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        today=$(TZ=Asia/Shanghai date +%F)
+        diff=$(( ( $(date -u -d "$today" +%s) - $(date -u -d "2026-11-28" +%s) ) / 86400 ))
+        echo "Beijing today=$today, days since day 1 (2026-11-28) = $diff"
+        if [ $(( diff % 4 )) -eq 3 ]; then
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "run=false" >> "$GITHUB_OUTPUT"
+        fi
+
   Renew-Katabump:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
